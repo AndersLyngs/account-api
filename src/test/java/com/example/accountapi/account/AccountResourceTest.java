@@ -8,25 +8,29 @@ import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.example.accountapi.ApiTestSupport.anonymous;
+import static com.example.accountapi.ApiTestSupport.as;
 import static com.example.accountapi.ApiTestSupport.createAccount;
-import static com.example.accountapi.ApiTestSupport.request;
 import static org.hamcrest.Matchers.comparesEqualTo;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.startsWith;
 
 @QuarkusTest
 class AccountResourceTest {
 
     /**
-     * Verifies that posting a new account returns 201 Created with the account and its location.
+     * Verifies that posting a new account returns 201 Created with an account owned by the logged-in user.
      */
     @Test
-    void createAccountReturnsCreatedAccount() {
-        Map<String, Object> body = Map.of("owner", "alice", "name", "Savings", "initialBalance", new BigDecimal("100.50"));
+    void createAccountReturnsAccountOwnedByLoggedInUser() {
+        Map<String, Object> body = Map.of("name", "Savings", "initialBalance", new BigDecimal("100.50"));
 
-        Response response = request().body(body).post("/accounts");
+        Response response = as("alice").body(body).post("/accounts");
 
         response.then()
                 .statusCode(201)
@@ -38,13 +42,59 @@ class AccountResourceTest {
     }
 
     /**
+     * Verifies that an owner field in the request body is ignored, so nobody can create an account for someone else.
+     */
+    @Test
+    void createAccountIgnoresOwnerInRequestBody() {
+        Map<String, Object> body = Map.of("owner", "bob", "name", "Savings");
+
+        Response response = as("alice").body(body).post("/accounts");
+
+        response.then()
+                .statusCode(201)
+                .body("owner", equalTo("alice"));
+    }
+
+    /**
+     * Verifies that creating an account without credentials returns 401 Unauthorized.
+     */
+    @Test
+    void createAccountRequiresLogin() {
+        Map<String, Object> body = Map.of("name", "Savings");
+
+        Response response = anonymous().body(body).post("/accounts");
+
+        response.then()
+                .statusCode(401)
+                .header("WWW-Authenticate", startsWith("Basic"))
+                .body("status", equalTo(401))
+                .body("error", equalTo("Unauthorized"));
+    }
+
+    /**
+     * Verifies that wrong credentials return 401 Unauthorized.
+     */
+    @Test
+    void wrongPasswordReturns401() {
+        Map<String, Object> body = Map.of("name", "Savings");
+
+        Response response = anonymous().auth().preemptive().basic("alice", "wrong").body(body).post("/accounts");
+
+        response.then()
+                .statusCode(401)
+                .header("WWW-Authenticate", startsWith("Basic"))
+                .body("status", equalTo(401))
+                .body("error", equalTo("Unauthorized"));
+    }
+
+    /**
      * Verifies that creating an account without a name returns 400 Bad Request naming the invalid field.
      */
     @Test
     void createAccountReturns400WhenNameIsMissing() {
-        Map<String, Object> body = Map.of("owner", "alice", "initialBalance", BigDecimal.TEN);
+        Map<String, Object> body = Map.of("initialBalance", BigDecimal.TEN);
 
-        Response response = request().body(body).post("/accounts");
+        Response response = as("alice").body(body).post("/accounts");
 
         response.then()
                 .statusCode(400)
@@ -57,9 +107,9 @@ class AccountResourceTest {
      */
     @Test
     void createAccountReturns400WhenInitialBalanceIsNegative() {
-        Map<String, Object> body = Map.of("owner", "alice", "name", "Savings", "initialBalance", new BigDecimal("-1"));
+        Map<String, Object> body = Map.of("name", "Savings", "initialBalance", new BigDecimal("-1"));
 
-        Response response = request().body(body).post("/accounts");
+        Response response = as("alice").body(body).post("/accounts");
 
         response.then()
                 .statusCode(400)
@@ -67,34 +117,51 @@ class AccountResourceTest {
     }
 
     /**
-     * Verifies that the account list includes an account created through the API.
+     * Verifies that the account list holds the user's own accounts and none of another user's.
      */
     @Test
-    void listAccountsIncludesCreatedAccount() {
-        String id = createAccount("bob", "Checking", "20");
+    void listAccountsShowsOnlyOwnAccounts() {
+        String alicesAccount = createAccount("alice", "Savings", "20");
+        String bobsAccount = createAccount("bob", "Checking", "20");
 
-        Response response = request().get("/accounts");
+        Response response = as("alice").get("/accounts");
 
         response.then()
                 .statusCode(200)
-                .body("id", hasItem(id));
+                .body("id", hasItem(alicesAccount))
+                .body("id", not(hasItem(bobsAccount)))
+                .body("owner", everyItem(equalTo("alice")));
     }
 
     /**
-     * Verifies that fetching an account by its id returns that account.
+     * Verifies that fetching one of the user's accounts by its id returns that account.
      */
     @Test
     void getAccountReturnsAccountById() {
-        String id = createAccount("carol", "Travel", "75.25");
+        String id = createAccount("alice", "Travel", "75.25");
 
-        Response response = request().get("/accounts/{id}", id);
+        Response response = as("alice").get("/accounts/{id}", id);
 
         response.then()
                 .statusCode(200)
                 .body("id", equalTo(id))
-                .body("owner", equalTo("carol"))
+                .body("owner", equalTo("alice"))
                 .body("name", equalTo("Travel"))
                 .body("balance", comparesEqualTo(new BigDecimal("75.25")));
+    }
+
+    /**
+     * Verifies that fetching another user's account returns 404 Not Found, the same as for an unknown account.
+     */
+    @Test
+    void getAccountReturns404ForAnotherUsersAccount() {
+        String bobsAccount = createAccount("bob", "Checking", "10");
+
+        Response response = as("alice").get("/accounts/{id}", bobsAccount);
+
+        response.then()
+                .statusCode(404)
+                .body("message", equalTo("Account " + bobsAccount + " not found"));
     }
 
     /**
@@ -104,7 +171,7 @@ class AccountResourceTest {
     void getAccountReturns404ForUnknownId() {
         UUID unknownId = UUID.randomUUID();
 
-        Response response = request().get("/accounts/{id}", unknownId);
+        Response response = as("alice").get("/accounts/{id}", unknownId);
 
         response.then()
                 .statusCode(404)

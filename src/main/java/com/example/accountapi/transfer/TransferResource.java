@@ -1,5 +1,6 @@
 package com.example.accountapi.transfer;
 
+import io.quarkus.security.Authenticated;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.Consumes;
@@ -11,6 +12,7 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriInfo;
 
 import java.net.URI;
@@ -18,8 +20,9 @@ import java.util.UUID;
 
 /**
  * REST endpoints for transfers, under {@code /transfers}. Translates between
- * HTTP and {@link TransferService}.
+ * HTTP and {@link TransferService}. Requires a logged-in user.
  */
+@Authenticated
 @Path("/transfers")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
@@ -37,19 +40,23 @@ public class TransferResource {
     }
 
     /**
-     * Moves money between two accounts: {@code POST /transfers}.
+     * Moves money from one of the logged-in user's accounts to any account:
+     * {@code POST /transfers}.
      * <p>
      * Errors: {@code 400} for an invalid request or the same account on both sides,
-     * {@code 404} if an account does not exist, and {@code 409} if the source
-     * account has insufficient funds.
+     * {@code 404} if an account does not exist or the source account belongs to
+     * someone else, and {@code 409} if the source account has insufficient funds.
      *
-     * @param request the transfer details; validated, giving {@code 400 Bad Request} if invalid
-     * @param uriInfo the request URI, used to build the {@code Location} header
+     * @param request  the transfer details; validated, giving {@code 400 Bad Request} if invalid
+     * @param uriInfo  the request URI, used to build the {@code Location} header
+     * @param security the logged-in user
      * @return {@code 201 Created} with the recorded transfer and its URL in the {@code Location} header
      */
     @POST
-    public Response transfer(@Valid @NotNull TransferRequest request, @Context UriInfo uriInfo) {
-        Transfer transfer = service.transfer(request.fromAccountId(), request.toAccountId(), request.amount());
+    public Response transfer(@Valid @NotNull TransferRequest request, @Context UriInfo uriInfo,
+                             @Context SecurityContext security) {
+        Transfer transfer = service.transfer(security.getUserPrincipal().getName(),
+                request.fromAccountId(), request.toAccountId(), request.amount());
         URI location = uriInfo.getAbsolutePathBuilder().path(transfer.getId().toString()).build();
         return Response.created(location).entity(TransferResponse.from(transfer)).build();
     }
@@ -57,13 +64,15 @@ public class TransferResource {
     /**
      * Gets one transfer: {@code GET /transfers/{id}}.
      *
-     * @param id the transfer id
+     * @param id       the transfer id
+     * @param security the logged-in user
      * @return the transfer
-     * @throws TransferNotFoundException if no transfer has that id, which gives {@code 404 Not Found}
+     * @throws TransferNotFoundException if no transfer has that id or the user owns neither of its
+     *                                   accounts, which gives {@code 404 Not Found}
      */
     @GET
     @Path("/{id}")
-    public TransferResponse get(@PathParam("id") UUID id) {
-        return TransferResponse.from(service.getTransfer(id));
+    public TransferResponse get(@PathParam("id") UUID id, @Context SecurityContext security) {
+        return TransferResponse.from(service.getTransfer(id, security.getUserPrincipal().getName()));
     }
 }

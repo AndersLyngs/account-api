@@ -41,22 +41,27 @@ public class AccountService {
     }
 
     /**
-     * Returns all accounts.
+     * Returns the accounts that belong to a user.
      *
-     * @return the accounts, in no particular order
+     * @param currentUser the logged-in user's username
+     * @return the user's accounts, in no particular order
      */
-    public List<Account> listAccounts() {
-        return repository.findAll();
+    public List<Account> listAccounts(String currentUser) {
+        return repository.findByOwner(currentUser);
     }
 
     /**
-     * Gets an account by its id.
+     * Gets one of the user's accounts by its id. Another user's account is
+     * reported as not found, so users cannot find out which accounts exist.
      *
-     * @param id the account id
+     * @param id          the account id
+     * @param currentUser the logged-in user's username
      * @return the account
-     * @throws AccountNotFoundException if no account has that id
+     * @throws AccountNotFoundException if no account has that id, or it belongs to someone else
      */
-    public Account getAccount(UUID id) {
-        return repository.findById(id).orElseThrow(() -> new AccountNotFoundException(id));
+    public Account getAccount(UUID id, String currentUser) {
+        return repository.findById(id)
+                .filter(account -> account.isOwnedBy(currentUser))
+                .orElseThrow(() -> new AccountNotFoundException(id));
     }
 }

@@ -41,9 +41,10 @@ public interface AccountRepository {
     Optional<Account> findByIdWithLock(UUID id);
 
     /**
-     * Returns all stored accounts, in no particular order.
+     * Returns all accounts that belong to a user, in no particular order.
      *
-     * @return an unmodifiable list of accounts, empty if there are none
+     * @param owner the owner's username
+     * @return an unmodifiable list of accounts, empty if the user has none
      */
-    List<Account> findAll();
+    List<Account> findByOwner(String owner);
 }

@@ -46,17 +46,22 @@ public class TransferService {
      * transfers cannot overdraw an account or lose an update. They are always
      * locked in the same order (by id), so two opposite transfers between the
      * same accounts cannot deadlock by each holding one lock and waiting for the other.
+     * <p>
+     * The user must own the source account. The target account may belong to
+     * anyone, since paying someone else is the point of a transfer.
      *
+     * @param currentUser   the logged-in user's username
      * @param fromAccountId the account to take the money from
      * @param toAccountId   the account to put the money into
      * @param amount        the amount to move; must be positive
      * @return the recorded transfer
      * @throws InvalidTransferException   if the accounts are the same or the amount is not positive
-     * @throws AccountNotFoundException   if either account does not exist
+     * @throws AccountNotFoundException   if either account does not exist, or the source account
+     *                                    belongs to someone else
      * @throws InsufficientFundsException if the source account's balance is smaller than the amount
      */
     @Transactional
-    public Transfer transfer(UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
+    public Transfer transfer(String currentUser, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
         if (fromAccountId.equals(toAccountId)) {
             throw new InvalidTransferException("Cannot transfer from an account to itself");
         }
@@ -69,6 +74,9 @@ public class TransferService {
         Account second = lockAccount(secondId);
         Account from = first.getId().equals(fromAccountId) ? first : second;
         Account to = from == first ? second : first;
+        if (!from.isOwnedBy(currentUser)) {
+            throw new AccountNotFoundException(fromAccountId);
+        }
         from.withdraw(amount);
         to.deposit(amount);
         Transfer transfer = new Transfer(UUID.randomUUID(), fromAccountId, toAccountId, amount, clock.instant());
@@ -76,28 +84,44 @@ public class TransferService {
     }
 
     /**
-     * Gets a transfer by its id.
+     * Gets a transfer by its id. A user can see a transfer if they own either
+     * of its accounts; other transfers are reported as not found.
      *
-     * @param id the transfer id
+     * @param id          the transfer id
+     * @param currentUser the logged-in user's username
      * @return the transfer
-     * @throws TransferNotFoundException if no transfer has that id
+     * @throws TransferNotFoundException if no transfer has that id, or the user owns neither account
      */
-    public Transfer getTransfer(UUID id) {
-        return transfers.findById(id).orElseThrow(() -> new TransferNotFoundException(id));
+    public Transfer getTransfer(UUID id, String currentUser) {
+        return transfers.findById(id)
+                .filter(transfer -> ownsAccount(transfer.getFromAccountId(), currentUser)
+                        || ownsAccount(transfer.getToAccountId(), currentUser))
+                .orElseThrow(() -> new TransferNotFoundException(id));
     }
 
     /**
-     * Returns the history of an account: every transfer into or out of it, newest first.
+     * Returns the history of one of the user's accounts: every transfer into or
+     * out of it, newest first.
      *
-     * @param accountId the account id
+     * @param accountId   the account id
+     * @param currentUser the logged-in user's username
      * @return the account's transfers, empty if there are none
-     * @throws AccountNotFoundException if the account does not exist
+     * @throws AccountNotFoundException if the account does not exist, or it belongs to someone else
      */
-    public List<Transfer> listTransfersForAccount(UUID accountId) {
-        if (accounts.findById(accountId).isEmpty()) {
+    public List<Transfer> listTransfersForAccount(UUID accountId, String currentUser) {
+        requireOwnAccount(accountId, currentUser);
+        return transfers.findByAccountId(accountId);
+    }
+
+    private boolean ownsAccount(UUID accountId, String currentUser) {
+        return accounts.findById(accountId).filter(account -> account.isOwnedBy(currentUser)).isPresent();
+    }
+
+    /** Another user's account is reported as not found, so users cannot find out which accounts exist. */
+    private void requireOwnAccount(UUID accountId, String currentUser) {
+        if (!ownsAccount(accountId, currentUser)) {
             throw new AccountNotFoundException(accountId);
         }
-        return transfers.findByAccountId(accountId);
     }
 
     private Account lockAccount(UUID id) {

@@ -25,37 +25,39 @@ The API then runs on http://localhost:8080 (see [API](#api) below for what to ca
 
 ## API
 
+Every endpoint requires a logged-in user (HTTP Basic authentication), and users only see their own accounts. See [Security](#security) for the demo users.
+
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/accounts` | Create an account. Returns `201 Created` with the account and a `Location` header. |
-| `GET` | `/accounts` | List all accounts. |
-| `GET` | `/accounts/{id}` | Get one account. |
-| `GET` | `/accounts/{id}/transfers` | List every transfer into or out of an account, newest first. |
-| `POST` | `/transfers` | Move an amount from one account to another. Returns `201 Created` with the recorded transfer and a `Location` header. |
-| `GET` | `/transfers/{id}` | Get one transfer. |
+| `POST` | `/accounts` | Create an account for the logged-in user. Returns `201 Created` with the account and a `Location` header. |
+| `GET` | `/accounts` | List the logged-in user's accounts. |
+| `GET` | `/accounts/{id}` | Get one of your accounts. |
+| `GET` | `/accounts/{id}/transfers` | List every transfer into or out of one of your accounts, newest first. |
+| `POST` | `/transfers` | Move an amount from one of your accounts to any account. Returns `201 Created` with the recorded transfer and a `Location` header. |
+| `GET` | `/transfers/{id}` | Get a transfer into or out of one of your accounts. |
 
 Accounts are stored in an H2 database (see [Persistence](#persistence)), so they survive a restart.
 
-Create an account (`owner` and `name` are required; `initialBalance` is optional and defaults to 0):
+Create an account as alice (`name` is required; `initialBalance` is optional and defaults to 0; the owner is always the logged-in user):
 
 ```bash
-curl -i -X POST http://localhost:8080/accounts \
+curl -i -u alice:alice-password -X POST http://localhost:8080/accounts \
   -H "Content-Type: application/json" \
-  -d '{"owner": "alice", "name": "Savings", "initialBalance": 100.50}'
+  -d '{"name": "Savings", "initialBalance": 100.50}'
 ```
 
-List accounts:
+List alice's accounts:
 
 ```bash
-curl http://localhost:8080/accounts
+curl -u alice:alice-password http://localhost:8080/accounts
 ```
 
-Transfer money between two accounts, using ids from the list:
+Transfer money from one of alice's accounts to any account, for example one of bob's:
 
 ```bash
-curl -i -X POST http://localhost:8080/transfers \
+curl -i -u alice:alice-password -X POST http://localhost:8080/transfers \
   -H "Content-Type: application/json" \
-  -d '{"fromAccountId": "<id>", "toAccountId": "<id>", "amount": 25.00}'
+  -d '{"fromAccountId": "<alice account id>", "toAccountId": "<any account id>", "amount": 25.00}'
 ```
 
 Amounts must be positive with at most two decimals. A transfer either changes both balances or neither.
@@ -63,7 +65,7 @@ Amounts must be positive with at most two decimals. A transfer either changes bo
 See an account's history:
 
 ```bash
-curl http://localhost:8080/accounts/<id>/transfers
+curl -u alice:alice-password http://localhost:8080/accounts/<id>/transfers
 ```
 
 ### Errors
@@ -84,8 +86,26 @@ Every error has the same JSON body:
 | Status | When |
 |---|---|
 | `400 Bad Request` | Invalid input (missing fields, negative or zero amounts, more than two decimals, malformed JSON), or a transfer from an account to itself. |
-| `404 Not Found` | An account or transfer in the path, or an account in the transfer request, doesn't exist. |
+| `401 Unauthorized` | Missing or wrong credentials. |
+| `404 Not Found` | An account or transfer in the path, or an account in the transfer request, doesn't exist, or belongs to another user (see [Security](#security)). |
 | `409 Conflict` | The source account has insufficient funds for the transfer. |
+
+## Security
+
+The API uses HTTP Basic authentication. Two demo users are defined in `application.properties`:
+
+| User | Password |
+|---|---|
+| `alice` | `alice-password` |
+| `bob` | `bob-password` |
+
+- **Owner from the login:** an account's owner is the logged-in user. The request body has no owner field, so nobody can create an account for someone else.
+- **Own accounts only:** users can only list, view and see the history of their own accounts, and can only transfer money *out of* their own accounts. They can transfer *into* any account, since paying someone else is the point of a transfer.
+- **404, not 403:** another user's account or transfer gets the same `404 Not Found` as one that doesn't exist, so users can't find out which accounts exist.
+
+Users are identified by their username; there is no user table. The checks live in the services, which get the current username as a parameter, so they are covered by plain unit tests.
+
+This setup is for a demo. In production I would use an identity provider through OpenID Connect (for example Keycloak) instead of passwords in a config file, and serve the API over HTTPS only, since Basic authentication sends the password with every request.
 
 ## Persistence
 

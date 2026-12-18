@@ -36,7 +36,9 @@ public class InMemoryAccountRepository implements AccountRepository {
     }
 
     @Override
-    public List<Account> findAll() {
-        return List.copyOf(accounts.values());
+    public List<Account> findByOwner(String owner) {
+        return accounts.values().stream()
+                .filter(account -> account.getOwner().equals(owner))
+                .toList();
     }
 }

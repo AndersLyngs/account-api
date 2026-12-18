@@ -1,10 +1,13 @@
 package com.example.accountapi.transfer;
 
+import io.quarkus.security.Authenticated;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.SecurityContext;
 
 import java.util.List;
 import java.util.UUID;
@@ -13,8 +16,9 @@ import java.util.UUID;
  * REST endpoint for an account's transfer history, under
  * {@code /accounts/{accountId}/transfers}. It lives in the transfer package,
  * not next to the account endpoints, so the account package does not depend
- * on transfers.
+ * on transfers. Requires a logged-in user who owns the account.
  */
+@Authenticated
 @Path("/accounts/{accountId}/transfers")
 @Produces(MediaType.APPLICATION_JSON)
 public class AccountTransfersResource {
@@ -31,17 +35,19 @@ public class AccountTransfersResource {
     }
 
     /**
-     * Lists every transfer into or out of an account, newest first:
-     * {@code GET /accounts/{accountId}/transfers}.
+     * Lists every transfer into or out of one of the logged-in user's accounts,
+     * newest first: {@code GET /accounts/{accountId}/transfers}.
      *
      * @param accountId the account id
+     * @param security  the logged-in user
      * @return the account's transfers
-     * @throws com.example.accountapi.account.AccountNotFoundException if the account does not exist,
-     *                                                                 which gives {@code 404 Not Found}
+     * @throws com.example.accountapi.account.AccountNotFoundException if the account does not exist or
+     *                                                                 belongs to someone else, which
+     *                                                                 gives {@code 404 Not Found}
      */
     @GET
-    public List<TransferResponse> list(@PathParam("accountId") UUID accountId) {
-        return service.listTransfersForAccount(accountId).stream()
+    public List<TransferResponse> list(@PathParam("accountId") UUID accountId, @Context SecurityContext security) {
+        return service.listTransfersForAccount(accountId, security.getUserPrincipal().getName()).stream()
                 .map(TransferResponse::from)
                 .toList();
     }

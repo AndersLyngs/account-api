@@ -8,8 +8,9 @@ import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.example.accountapi.ApiTestSupport.anonymous;
+import static com.example.accountapi.ApiTestSupport.as;
 import static com.example.accountapi.ApiTestSupport.createAccount;
-import static com.example.accountapi.ApiTestSupport.request;
 import static org.hamcrest.Matchers.comparesEqualTo;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
@@ -18,19 +19,20 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.startsWith;
 
 @QuarkusTest
 class TransferResourceTest {
 
     /**
-     * Verifies that a valid transfer returns 201 Created with the recorded transfer and updates both account balances.
+     * Verifies that a transfer to another user's account returns 201 Created with the recorded transfer and updates both balances.
      */
     @Test
     void transferMovesFundsAndReturnsTransfer() {
         String from = createAccount("alice", "Savings", "100.00");
         String to = createAccount("bob", "Checking", "5.00");
 
-        Response response = request().body(transferBody(from, to, "40.25")).post("/transfers");
+        Response response = as("alice").body(transferBody(from, to, "40.25")).post("/transfers");
 
         response.then()
                 .statusCode(201)
@@ -40,8 +42,41 @@ class TransferResourceTest {
                 .body("fromAccountId", equalTo(from))
                 .body("toAccountId", equalTo(to))
                 .body("amount", comparesEqualTo(new BigDecimal("40.25")));
-        request().get("/accounts/{id}", from).then().body("balance", comparesEqualTo(new BigDecimal("59.75")));
-        request().get("/accounts/{id}", to).then().body("balance", comparesEqualTo(new BigDecimal("45.25")));
+        as("alice").get("/accounts/{id}", from).then().body("balance", comparesEqualTo(new BigDecimal("59.75")));
+        as("bob").get("/accounts/{id}", to).then().body("balance", comparesEqualTo(new BigDecimal("45.25")));
+    }
+
+    /**
+     * Verifies that a transfer from another user's account returns 404 Not Found and leaves its balance unchanged.
+     */
+    @Test
+    void transferReturns404WhenSourceAccountBelongsToAnotherUser() {
+        String alicesAccount = createAccount("alice", "Savings", "100.00");
+        String bobsAccount = createAccount("bob", "Checking", "0");
+
+        Response response = as("bob").body(transferBody(alicesAccount, bobsAccount, "50.00")).post("/transfers");
+
+        response.then()
+                .statusCode(404)
+                .body("message", equalTo("Account " + alicesAccount + " not found"));
+        as("alice").get("/accounts/{id}", alicesAccount).then().body("balance", comparesEqualTo(new BigDecimal("100.00")));
+    }
+
+    /**
+     * Verifies that a transfer without credentials returns 401 Unauthorized.
+     */
+    @Test
+    void transferRequiresLogin() {
+        String from = createAccount("alice", "Savings", "10.00");
+        String to = createAccount("bob", "Checking", "0");
+
+        Response response = anonymous().body(transferBody(from, to, "1.00")).post("/transfers");
+
+        response.then()
+                .statusCode(401)
+                .header("WWW-Authenticate", startsWith("Basic"))
+                .body("status", equalTo(401))
+                .body("error", equalTo("Unauthorized"));
     }
 
     /**
@@ -52,7 +87,7 @@ class TransferResourceTest {
         String from = createAccount("alice", "Savings", "10.00");
         String to = createAccount("bob", "Checking", "0");
 
-        Response response = request().body(transferBody(from, to, "10.01")).post("/transfers");
+        Response response = as("alice").body(transferBody(from, to, "10.01")).post("/transfers");
 
         response.then()
                 .statusCode(409)
@@ -68,7 +103,7 @@ class TransferResourceTest {
         String from = createAccount("alice", "Savings", "10.00");
         String unknownId = UUID.randomUUID().toString();
 
-        Response response = request().body(transferBody(from, unknownId, "1.00")).post("/transfers");
+        Response response = as("alice").body(transferBody(from, unknownId, "1.00")).post("/transfers");
 
         response.then()
                 .statusCode(404)
@@ -82,7 +117,7 @@ class TransferResourceTest {
     void transferReturns400WhenAccountsAreTheSame() {
         String account = createAccount("alice", "Savings", "10.00");
 
-        Response response = request().body(transferBody(account, account, "1.00")).post("/transfers");
+        Response response = as("alice").body(transferBody(account, account, "1.00")).post("/transfers");
 
         response.then()
                 .statusCode(400)
@@ -97,7 +132,7 @@ class TransferResourceTest {
         String from = createAccount("alice", "Savings", "10.00");
         String to = createAccount("bob", "Checking", "0");
 
-        Response response = request().body(transferBody(from, to, "0")).post("/transfers");
+        Response response = as("alice").body(transferBody(from, to, "0")).post("/transfers");
 
         response.then()
                 .statusCode(400)
@@ -112,7 +147,7 @@ class TransferResourceTest {
         String from = createAccount("alice", "Savings", "10.00");
         String to = createAccount("bob", "Checking", "0");
 
-        Response response = request().body(transferBody(from, to, "1.001")).post("/transfers");
+        Response response = as("alice").body(transferBody(from, to, "1.001")).post("/transfers");
 
         response.then()
                 .statusCode(400)
@@ -126,7 +161,7 @@ class TransferResourceTest {
     void transferReturns400WhenAccountIdIsNotAUuid() {
         Map<String, Object> body = Map.of("fromAccountId", "abc", "toAccountId", UUID.randomUUID().toString(), "amount", 1);
 
-        Response response = request().body(body).post("/transfers");
+        Response response = as("alice").body(body).post("/transfers");
 
         response.then()
                 .statusCode(400)
@@ -141,7 +176,7 @@ class TransferResourceTest {
     void transferReturns400WhenBodyIsNotValidJson() {
         String body = "{\"amount\": ";
 
-        Response response = request().body(body).post("/transfers");
+        Response response = as("alice").body(body).post("/transfers");
 
         response.then()
                 .statusCode(400)
@@ -150,15 +185,15 @@ class TransferResourceTest {
     }
 
     /**
-     * Verifies that fetching a transfer by its id returns that transfer.
+     * Verifies that the owner of the target account can fetch a transfer they received.
      */
     @Test
-    void getTransferReturnsTransferById() {
+    void getTransferReturnsTransferToItsRecipient() {
         String from = createAccount("alice", "Savings", "10.00");
         String to = createAccount("bob", "Checking", "0");
-        String transferId = makeTransfer(from, to, "2.50");
+        String transferId = makeTransfer("alice", from, to, "2.50");
 
-        Response response = request().get("/transfers/{id}", transferId);
+        Response response = as("bob").get("/transfers/{id}", transferId);
 
         response.then()
                 .statusCode(200)
@@ -169,13 +204,29 @@ class TransferResourceTest {
     }
 
     /**
+     * Verifies that a user who owns neither account of a transfer gets 404 Not Found for it.
+     */
+    @Test
+    void getTransferReturns404ForUserNotInvolved() {
+        String savings = createAccount("alice", "Savings", "10.00");
+        String checking = createAccount("alice", "Checking", "0");
+        String transferId = makeTransfer("alice", savings, checking, "1.00");
+
+        Response response = as("bob").get("/transfers/{id}", transferId);
+
+        response.then()
+                .statusCode(404)
+                .body("message", equalTo("Transfer " + transferId + " not found"));
+    }
+
+    /**
      * Verifies that fetching a transfer with an unknown id returns 404 Not Found.
      */
     @Test
     void getTransferReturns404ForUnknownId() {
         UUID unknownId = UUID.randomUUID();
 
-        Response response = request().get("/transfers/{id}", unknownId);
+        Response response = as("alice").get("/transfers/{id}", unknownId);
 
         response.then()
                 .statusCode(404)
@@ -189,10 +240,10 @@ class TransferResourceTest {
     void accountHistoryListsTransfersNewestFirst() {
         String alice = createAccount("alice", "Savings", "100.00");
         String bob = createAccount("bob", "Checking", "100.00");
-        String outgoing = makeTransfer(alice, bob, "1.00");
-        String incoming = makeTransfer(bob, alice, "2.00");
+        String outgoing = makeTransfer("alice", alice, bob, "1.00");
+        String incoming = makeTransfer("bob", bob, alice, "2.00");
 
-        Response response = request().get("/accounts/{id}/transfers", alice);
+        Response response = as("alice").get("/accounts/{id}/transfers", alice);
 
         response.then()
                 .statusCode(200)
@@ -206,13 +257,27 @@ class TransferResourceTest {
     void accountHistoryLeavesOutFailedTransfers() {
         String from = createAccount("alice", "Savings", "1.00");
         String to = createAccount("bob", "Checking", "0");
-        request().body(transferBody(from, to, "5.00")).post("/transfers").then().statusCode(409);
+        as("alice").body(transferBody(from, to, "5.00")).post("/transfers").then().statusCode(409);
 
-        Response response = request().get("/accounts/{id}/transfers", from);
+        Response response = as("alice").get("/accounts/{id}/transfers", from);
 
         response.then()
                 .statusCode(200)
                 .body("$", empty());
+    }
+
+    /**
+     * Verifies that asking for the history of another user's account returns 404 Not Found.
+     */
+    @Test
+    void accountHistoryReturns404ForAnotherUsersAccount() {
+        String alicesAccount = createAccount("alice", "Savings", "10.00");
+
+        Response response = as("bob").get("/accounts/{id}/transfers", alicesAccount);
+
+        response.then()
+                .statusCode(404)
+                .body("message", equalTo("Account " + alicesAccount + " not found"));
     }
 
     /**
@@ -222,15 +287,15 @@ class TransferResourceTest {
     void accountHistoryReturns404ForUnknownAccount() {
         UUID unknownId = UUID.randomUUID();
 
-        Response response = request().get("/accounts/{id}/transfers", unknownId);
+        Response response = as("alice").get("/accounts/{id}/transfers", unknownId);
 
         response.then()
                 .statusCode(404)
                 .body("message", equalTo("Account " + unknownId + " not found"));
     }
 
-    private static String makeTransfer(String from, String to, String amount) {
-        return request().body(transferBody(from, to, amount)).post("/transfers")
+    private static String makeTransfer(String user, String from, String to, String amount) {
+        return as(user).body(transferBody(from, to, amount)).post("/transfers")
                 .then().statusCode(201).extract().path("id");
     }
 

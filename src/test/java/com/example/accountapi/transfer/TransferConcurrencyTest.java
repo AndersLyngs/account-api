@@ -44,13 +44,13 @@ class TransferConcurrencyTest {
         UUID from = accountService.createAccount("alice", "Savings", new BigDecimal("100.00")).getId();
         UUID to = accountService.createAccount("bob", "Checking", BigDecimal.ZERO).getId();
 
-        List<Object> outcomes = runConcurrently(i -> () -> transferService.transfer(from, to, BigDecimal.TEN));
+        List<Object> outcomes = runConcurrently(i -> () -> transferService.transfer("alice", from, to, BigDecimal.TEN));
 
         assertThat(outcomes).filteredOn(Transfer.class::isInstance).hasSize(10);
         assertThat(outcomes).filteredOn(InsufficientFundsException.class::isInstance).hasSize(10);
-        assertThat(balanceOf(from)).isZero();
-        assertThat(balanceOf(to)).isEqualByComparingTo("100.00");
-        assertThat(transferService.listTransfersForAccount(from)).hasSize(10);
+        assertThat(balanceOf(from, "alice")).isZero();
+        assertThat(balanceOf(to, "bob")).isEqualByComparingTo("100.00");
+        assertThat(transferService.listTransfersForAccount(from, "alice")).hasSize(10);
     }
 
     /**
@@ -62,16 +62,16 @@ class TransferConcurrencyTest {
         UUID second = accountService.createAccount("bob", "Checking", new BigDecimal("100.00")).getId();
 
         List<Object> outcomes = runConcurrently(i -> i % 2 == 0
-                ? () -> transferService.transfer(first, second, BigDecimal.ONE)
-                : () -> transferService.transfer(second, first, BigDecimal.ONE));
+                ? () -> transferService.transfer("alice", first, second, BigDecimal.ONE)
+                : () -> transferService.transfer("bob", second, first, BigDecimal.ONE));
 
         assertThat(outcomes).allMatch(Transfer.class::isInstance);
-        assertThat(balanceOf(first)).isEqualByComparingTo("100.00");
-        assertThat(balanceOf(second)).isEqualByComparingTo("100.00");
+        assertThat(balanceOf(first, "alice")).isEqualByComparingTo("100.00");
+        assertThat(balanceOf(second, "bob")).isEqualByComparingTo("100.00");
     }
 
-    private BigDecimal balanceOf(UUID accountId) {
-        Account account = accountService.getAccount(accountId);
+    private BigDecimal balanceOf(UUID accountId, String owner) {
+        Account account = accountService.getAccount(accountId, owner);
         return account.getBalance();
     }
 

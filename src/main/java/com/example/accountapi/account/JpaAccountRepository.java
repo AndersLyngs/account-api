@@ -32,13 +32,28 @@ class JpaAccountRepository implements AccountRepository {
         return Optional.ofNullable(entityManager.find(Account.class, id));
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * If the account was already loaded earlier in the transaction, a plain
+     * {@code find} with a lock would lock the row but keep the old, possibly
+     * stale values. Refreshing with the lock re-reads the row with
+     * {@code SELECT ... FOR UPDATE}, so the caller always gets the current balance.
+     */
     @Override
     public Optional<Account> findByIdWithLock(UUID id) {
-        return Optional.ofNullable(entityManager.find(Account.class, id, LockModeType.PESSIMISTIC_WRITE));
+        Account account = entityManager.find(Account.class, id);
+        if (account == null) {
+            return Optional.empty();
+        }
+        entityManager.refresh(account, LockModeType.PESSIMISTIC_WRITE);
+        return Optional.of(account);
     }
 
     @Override
-    public List<Account> findAll() {
-        return List.copyOf(entityManager.createQuery("from Account", Account.class).getResultList());
+    public List<Account> findByOwner(String owner) {
+        return List.copyOf(entityManager.createQuery("from Account where owner = :owner", Account.class)
+                .setParameter("owner", owner)
+                .getResultList());
     }
 }

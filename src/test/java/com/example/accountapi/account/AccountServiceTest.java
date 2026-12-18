@@ -41,14 +41,15 @@ class AccountServiceTest {
     }
 
     /**
-     * Verifies that listing accounts returns every account that has been created.
+     * Verifies that listing accounts returns the user's own accounts and none of another user's.
      */
     @Test
-    void listAccountsReturnsAllCreatedAccounts() {
+    void listAccountsReturnsOnlyTheUsersAccounts() {
         Account savings = service.createAccount("alice", "Savings", BigDecimal.TEN);
-        Account checking = service.createAccount("bob", "Checking", BigDecimal.ONE);
+        Account checking = service.createAccount("alice", "Checking", BigDecimal.ONE);
+        service.createAccount("bob", "Checking", BigDecimal.ONE);
 
-        List<Account> accounts = service.listAccounts();
+        List<Account> accounts = service.listAccounts("alice");
 
         assertThat(accounts).containsExactlyInAnyOrder(savings, checking);
     }
@@ -60,7 +61,7 @@ class AccountServiceTest {
     void getAccountReturnsAccountById() {
         Account created = service.createAccount("alice", "Savings", BigDecimal.TEN);
 
-        Account account = service.getAccount(created.getId());
+        Account account = service.getAccount(created.getId(), "alice");
 
         assertThat(account).isSameAs(created);
     }
@@ -73,8 +74,21 @@ class AccountServiceTest {
         UUID unknownId = UUID.randomUUID();
 
         AccountNotFoundException ex = catchThrowableOfType(AccountNotFoundException.class,
-                () -> service.getAccount(unknownId));
+                () -> service.getAccount(unknownId, "alice"));
 
         assertThat(ex.getAccountId()).isEqualTo(unknownId);
+    }
+
+    /**
+     * Verifies that getting another user's account fails as if the account did not exist.
+     */
+    @Test
+    void getAccountThrowsForAnotherUsersAccount() {
+        Account bobsAccount = service.createAccount("bob", "Checking", BigDecimal.TEN);
+
+        AccountNotFoundException ex = catchThrowableOfType(AccountNotFoundException.class,
+                () -> service.getAccount(bobsAccount.getId(), "alice"));
+
+        assertThat(ex.getAccountId()).isEqualTo(bobsAccount.getId());
     }
 }

@@ -86,6 +86,16 @@ public class Account {
     }
 
     /**
+     * Tells whether the account belongs to a user.
+     *
+     * @param username the user's username
+     * @return {@code true} if the user owns the account
+     */
+    public boolean isOwnedBy(String username) {
+        return owner.equals(username);
+    }
+
+    /**
      * Takes money out of the account.
      *
      * @param amount the amount to take out; must be positive

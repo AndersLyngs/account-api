@@ -5,10 +5,13 @@ import com.example.accountapi.account.InsufficientFundsException;
 import com.example.accountapi.transfer.InvalidTransferException;
 import com.example.accountapi.transfer.TransferNotFoundException;
 import io.quarkus.logging.Log;
+import io.quarkus.security.AuthenticationFailedException;
+import io.quarkus.security.UnauthorizedException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Path;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Response.Status;
 import jakarta.ws.rs.core.Response.StatusType;
@@ -46,6 +49,22 @@ public class ExceptionMappers {
     @ServerExceptionMapper
     public Response transferNotFound(TransferNotFoundException e) {
         return error(Status.NOT_FOUND, e.getMessage(), List.of());
+    }
+
+    /**
+     * Maps a request without valid credentials to {@code 401 Unauthorized}, with
+     * the {@code WWW-Authenticate} header that tells the client to log in with
+     * HTTP Basic authentication.
+     *
+     * @param e the exception: missing credentials ({@link UnauthorizedException})
+     *          or wrong ones ({@link AuthenticationFailedException})
+     * @return the error response
+     */
+    @ServerExceptionMapper({UnauthorizedException.class, AuthenticationFailedException.class})
+    public Response unauthorized(RuntimeException e) {
+        return Response.fromResponse(error(Status.UNAUTHORIZED, "Valid credentials are required", List.of()))
+                .header(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"account-api\"")
+                .build();
     }
 
     /**
