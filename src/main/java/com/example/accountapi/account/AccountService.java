@@ -1,0 +1,60 @@
+package com.example.accountapi.account;
+
+import jakarta.enterprise.context.ApplicationScoped;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Business logic for accounts. Knows nothing about HTTP.
+ */
+@ApplicationScoped
+public class AccountService {
+
+    private final AccountRepository repository;
+
+    /**
+     * Creates the service.
+     *
+     * @param repository where accounts are stored
+     */
+    public AccountService(AccountRepository repository) {
+        this.repository = repository;
+    }
+
+    /**
+     * Creates and stores a new account with a generated id.
+     *
+     * @param owner          the user the account belongs to
+     * @param name           a label that tells the owner's accounts apart
+     * @param initialBalance the starting balance, or {@code null} for zero
+     * @return the created account
+     * @throws NullPointerException if {@code owner} or {@code name} is null
+     */
+    public Account createAccount(String owner, String name, BigDecimal initialBalance) {
+        BigDecimal balance = initialBalance == null ? BigDecimal.ZERO : initialBalance;
+        Account account = new Account(UUID.randomUUID(), owner, name, balance);
+        return repository.save(account);
+    }
+
+    /**
+     * Returns all accounts.
+     *
+     * @return the accounts, in no particular order
+     */
+    public List<Account> listAccounts() {
+        return repository.findAll();
+    }
+
+    /**
+     * Looks up an account by its id.
+     *
+     * @param id the account id
+     * @return the account, or an empty {@code Optional} if no account has that id
+     */
+    public Optional<Account> findAccount(UUID id) {
+        return repository.findById(id);
+    }
+}
