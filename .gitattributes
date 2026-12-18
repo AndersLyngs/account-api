@@ -1,0 +1,4 @@
+# Keep the Unix wrapper script on LF so it runs on macOS, Linux and Git Bash
+mvnw text eol=lf
+# Windows batch files need CRLF
+*.cmd text eol=crlf
