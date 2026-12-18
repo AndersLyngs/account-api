@@ -3,13 +3,21 @@ package com.example.accountapi.transfer;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
+
+import java.net.URI;
+import java.util.UUID;
 
 /**
- * REST endpoint for transfers, under {@code /transfers}. Translates between
+ * REST endpoints for transfers, under {@code /transfers}. Translates between
  * HTTP and {@link TransferService}.
  */
 @Path("/transfers")
@@ -36,10 +44,26 @@ public class TransferResource {
      * account has insufficient funds.
      *
      * @param request the transfer details; validated, giving {@code 400 Bad Request} if invalid
-     * @return the completed transfer
+     * @param uriInfo the request URI, used to build the {@code Location} header
+     * @return {@code 201 Created} with the recorded transfer and its URL in the {@code Location} header
      */
     @POST
-    public Transfer transfer(@Valid @NotNull TransferRequest request) {
-        return service.transfer(request.fromAccountId(), request.toAccountId(), request.amount());
+    public Response transfer(@Valid @NotNull TransferRequest request, @Context UriInfo uriInfo) {
+        Transfer transfer = service.transfer(request.fromAccountId(), request.toAccountId(), request.amount());
+        URI location = uriInfo.getAbsolutePathBuilder().path(transfer.getId().toString()).build();
+        return Response.created(location).entity(TransferResponse.from(transfer)).build();
+    }
+
+    /**
+     * Gets one transfer: {@code GET /transfers/{id}}.
+     *
+     * @param id the transfer id
+     * @return the transfer
+     * @throws TransferNotFoundException if no transfer has that id, which gives {@code 404 Not Found}
+     */
+    @GET
+    @Path("/{id}")
+    public TransferResponse get(@PathParam("id") UUID id) {
+        return TransferResponse.from(service.getTransfer(id));
     }
 }

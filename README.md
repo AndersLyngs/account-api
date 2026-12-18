@@ -30,7 +30,9 @@ The API then runs on http://localhost:8080 (see [API](#api) below for what to ca
 | `POST` | `/accounts` | Create an account. Returns `201 Created` with the account and a `Location` header. |
 | `GET` | `/accounts` | List all accounts. |
 | `GET` | `/accounts/{id}` | Get one account. |
-| `POST` | `/transfers` | Move an amount from one account to another. |
+| `GET` | `/accounts/{id}/transfers` | List every transfer into or out of an account, newest first. |
+| `POST` | `/transfers` | Move an amount from one account to another. Returns `201 Created` with the recorded transfer and a `Location` header. |
+| `GET` | `/transfers/{id}` | Get one transfer. |
 
 Accounts are stored in an H2 database (see [Persistence](#persistence)), so they survive a restart.
 
@@ -58,6 +60,12 @@ curl -i -X POST http://localhost:8080/transfers \
 
 Amounts must be positive with at most two decimals. A transfer either changes both balances or neither.
 
+See an account's history:
+
+```bash
+curl http://localhost:8080/accounts/<id>/transfers
+```
+
 ### Errors
 
 Every error has the same JSON body:
@@ -76,7 +84,7 @@ Every error has the same JSON body:
 | Status | When |
 |---|---|
 | `400 Bad Request` | Invalid input (missing fields, negative or zero amounts, more than two decimals, malformed JSON), or a transfer from an account to itself. |
-| `404 Not Found` | An account in the path or the transfer doesn't exist. |
+| `404 Not Found` | An account or transfer in the path, or an account in the transfer request, doesn't exist. |
 | `409 Conflict` | The source account has insufficient funds for the transfer. |
 
 ## Persistence
@@ -91,6 +99,14 @@ H2 runs inside the app, so there is nothing to install. Moving to a server datab
 ### Concurrent transfers
 
 A transfer runs in one database transaction, so either both balances change or neither does. Before changing them, it locks both account rows (`SELECT ... FOR UPDATE`), so two transfers from the same account cannot both read the old balance and overdraw it. The rows are always locked in the same order (by account id), so two opposite transfers between the same accounts cannot deadlock. `TransferConcurrencyTest` runs 20 transfers at once to check both.
+
+## Auditing
+
+Every successful transfer is stored as a transfer record: id, source and target account, amount, and a UTC timestamp. The record is written in the same database transaction as the balance changes, so a transfer is recorded if and only if it happened; failed transfers leave no trace.
+
+The history is append-only. The code has no way to change or delete a transfer record (no update or delete methods, and the columns are mapped as not updatable), so it cannot be rewritten through the application.
+
+Not covered yet: an account's initial balance is set at creation and is not a transfer record, so the balance cannot be fully rebuilt from the history alone. A real bank would record the opening deposit as an entry too, and would also protect the history at the database level (for example by not granting `UPDATE`/`DELETE` on the table to the application's database user).
 
 ## Running the tests
 

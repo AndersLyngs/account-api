@@ -8,29 +8,39 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
 
 /**
- * Moves money between accounts. Knows nothing about HTTP.
+ * Moves money between accounts and keeps the record of every transfer.
+ * Knows nothing about HTTP.
  */
 @ApplicationScoped
 public class TransferService {
 
     private final AccountRepository accounts;
+    private final TransferRepository transfers;
+    private final Clock clock;
 
     /**
      * Creates the service.
      *
-     * @param accounts where accounts are stored
+     * @param accounts  where accounts are stored
+     * @param transfers where transfer records are stored
+     * @param clock     the clock used to timestamp transfers
      */
-    public TransferService(AccountRepository accounts) {
+    public TransferService(AccountRepository accounts, TransferRepository transfers, Clock clock) {
         this.accounts = accounts;
+        this.transfers = transfers;
+        this.clock = clock;
     }
 
     /**
-     * Moves an amount from one account to another. Runs in one database
-     * transaction, so either both balances change or neither does; the new
-     * balances are stored when the transaction commits.
+     * Moves an amount from one account to another and records the transfer.
+     * Runs in one database transaction, so either both balances change and the
+     * transfer is recorded, or nothing happens; the changes are stored when the
+     * transaction commits.
      * <p>
      * Both accounts are locked before their balances are read, so concurrent
      * transfers cannot overdraw an account or lose an update. They are always
@@ -40,7 +50,7 @@ public class TransferService {
      * @param fromAccountId the account to take the money from
      * @param toAccountId   the account to put the money into
      * @param amount        the amount to move; must be positive
-     * @return the completed transfer
+     * @return the recorded transfer
      * @throws InvalidTransferException   if the accounts are the same or the amount is not positive
      * @throws AccountNotFoundException   if either account does not exist
      * @throws InsufficientFundsException if the source account's balance is smaller than the amount
@@ -61,7 +71,33 @@ public class TransferService {
         Account to = from == first ? second : first;
         from.withdraw(amount);
         to.deposit(amount);
-        return new Transfer(fromAccountId, toAccountId, amount);
+        Transfer transfer = new Transfer(UUID.randomUUID(), fromAccountId, toAccountId, amount, clock.instant());
+        return transfers.add(transfer);
+    }
+
+    /**
+     * Gets a transfer by its id.
+     *
+     * @param id the transfer id
+     * @return the transfer
+     * @throws TransferNotFoundException if no transfer has that id
+     */
+    public Transfer getTransfer(UUID id) {
+        return transfers.findById(id).orElseThrow(() -> new TransferNotFoundException(id));
+    }
+
+    /**
+     * Returns the history of an account: every transfer into or out of it, newest first.
+     *
+     * @param accountId the account id
+     * @return the account's transfers, empty if there are none
+     * @throws AccountNotFoundException if the account does not exist
+     */
+    public List<Transfer> listTransfersForAccount(UUID accountId) {
+        if (accounts.findById(accountId).isEmpty()) {
+            throw new AccountNotFoundException(accountId);
+        }
+        return transfers.findByAccountId(accountId);
     }
 
     private Account lockAccount(UUID id) {

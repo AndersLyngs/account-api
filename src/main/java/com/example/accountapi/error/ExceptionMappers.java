@@ -3,6 +3,7 @@ package com.example.accountapi.error;
 import com.example.accountapi.account.AccountNotFoundException;
 import com.example.accountapi.account.InsufficientFundsException;
 import com.example.accountapi.transfer.InvalidTransferException;
+import com.example.accountapi.transfer.TransferNotFoundException;
 import io.quarkus.logging.Log;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -33,6 +34,17 @@ public class ExceptionMappers {
      */
     @ServerExceptionMapper
     public Response accountNotFound(AccountNotFoundException e) {
+        return error(Status.NOT_FOUND, e.getMessage(), List.of());
+    }
+
+    /**
+     * Maps an unknown transfer to {@code 404 Not Found}.
+     *
+     * @param e the exception
+     * @return the error response
+     */
+    @ServerExceptionMapper
+    public Response transferNotFound(TransferNotFoundException e) {
         return error(Status.NOT_FOUND, e.getMessage(), List.of());
     }
 

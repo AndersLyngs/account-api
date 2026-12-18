@@ -37,7 +37,7 @@ class TransferConcurrencyTest {
     AccountService accountService;
 
     /**
-     * Verifies that concurrent transfers never overdraw the source account and never lose money.
+     * Verifies that concurrent transfers never overdraw the source account, never lose money, and record only the transfers that succeeded.
      */
     @Test
     void concurrentTransfersNeverOverdrawTheSourceAccount() {
@@ -50,6 +50,7 @@ class TransferConcurrencyTest {
         assertThat(outcomes).filteredOn(InsufficientFundsException.class::isInstance).hasSize(10);
         assertThat(balanceOf(from)).isZero();
         assertThat(balanceOf(to)).isEqualByComparingTo("100.00");
+        assertThat(transferService.listTransfersForAccount(from)).hasSize(10);
     }
 
     /**
