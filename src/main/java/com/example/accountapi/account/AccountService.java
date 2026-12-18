@@ -4,7 +4,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -49,12 +48,13 @@ public class AccountService {
     }
 
     /**
-     * Looks up an account by its id.
+     * Gets an account by its id.
      *
      * @param id the account id
-     * @return the account, or an empty {@code Optional} if no account has that id
+     * @return the account
+     * @throws AccountNotFoundException if no account has that id
      */
-    public Optional<Account> findAccount(UUID id) {
-        return repository.findById(id);
+    public Account getAccount(UUID id) {
+        return repository.findById(id).orElseThrow(() -> new AccountNotFoundException(id));
     }
 }

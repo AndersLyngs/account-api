@@ -1,19 +1,15 @@
 package com.example.accountapi.account;
 
 import io.quarkus.test.junit.QuarkusTest;
-import io.restassured.config.JsonConfig;
-import io.restassured.config.RestAssuredConfig;
-import io.restassured.http.ContentType;
-import io.restassured.path.json.config.JsonPathConfig;
 import io.restassured.response.Response;
-import io.restassured.specification.RequestSpecification;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
 
-import static io.restassured.RestAssured.given;
+import static com.example.accountapi.ApiTestSupport.createAccount;
+import static com.example.accountapi.ApiTestSupport.request;
 import static org.hamcrest.Matchers.comparesEqualTo;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.equalTo;
@@ -39,6 +35,35 @@ class AccountResourceTest {
                 .body("owner", equalTo("alice"))
                 .body("name", equalTo("Savings"))
                 .body("balance", comparesEqualTo(new BigDecimal("100.50")));
+    }
+
+    /**
+     * Verifies that creating an account without a name returns 400 Bad Request naming the invalid field.
+     */
+    @Test
+    void createAccountReturns400WhenNameIsMissing() {
+        Map<String, Object> body = Map.of("owner", "alice", "initialBalance", BigDecimal.TEN);
+
+        Response response = request().body(body).post("/accounts");
+
+        response.then()
+                .statusCode(400)
+                .body("status", equalTo(400))
+                .body("violations.field", hasItem("name"));
+    }
+
+    /**
+     * Verifies that creating an account with a negative initial balance returns 400 Bad Request.
+     */
+    @Test
+    void createAccountReturns400WhenInitialBalanceIsNegative() {
+        Map<String, Object> body = Map.of("owner", "alice", "name", "Savings", "initialBalance", new BigDecimal("-1"));
+
+        Response response = request().body(body).post("/accounts");
+
+        response.then()
+                .statusCode(400)
+                .body("violations.field", hasItem("initialBalance"));
     }
 
     /**
@@ -73,7 +98,7 @@ class AccountResourceTest {
     }
 
     /**
-     * Verifies that fetching an account with an unknown id returns 404 Not Found.
+     * Verifies that fetching an account with an unknown id returns 404 Not Found with an error body.
      */
     @Test
     void getAccountReturns404ForUnknownId() {
@@ -81,19 +106,10 @@ class AccountResourceTest {
 
         Response response = request().get("/accounts/{id}", unknownId);
 
-        response.then().statusCode(404);
-    }
-
-    private String createAccount(String owner, String name, String initialBalance) {
-        Map<String, Object> body = Map.of("owner", owner, "name", name, "initialBalance", new BigDecimal(initialBalance));
-        return request().body(body).post("/accounts").then().statusCode(201).extract().path("id");
-    }
-
-    /** JSON request that reads numbers back as BigDecimal, so money amounts compare exactly. */
-    private static RequestSpecification request() {
-        JsonConfig jsonConfig = JsonConfig.jsonConfig().numberReturnType(JsonPathConfig.NumberReturnType.BIG_DECIMAL);
-        return given()
-                .config(RestAssuredConfig.config().jsonConfig(jsonConfig))
-                .contentType(ContentType.JSON);
+        response.then()
+                .statusCode(404)
+                .body("status", equalTo(404))
+                .body("error", equalTo("Not Found"))
+                .body("message", equalTo("Account " + unknownId + " not found"));
     }
 }

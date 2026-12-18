@@ -1,8 +1,9 @@
 package com.example.accountapi.account;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
-import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -39,12 +40,12 @@ public class AccountResource {
     /**
      * Creates an account: {@code POST /accounts}.
      *
-     * @param request the new account's details
+     * @param request the new account's details; validated, giving {@code 400 Bad Request} if invalid
      * @param uriInfo the request URI, used to build the {@code Location} header
      * @return {@code 201 Created} with the account and its URL in the {@code Location} header
      */
     @POST
-    public Response create(CreateAccountRequest request, @Context UriInfo uriInfo) {
+    public Response create(@Valid @NotNull CreateAccountRequest request, @Context UriInfo uriInfo) {
         Account account = service.createAccount(request.owner(), request.name(), request.initialBalance());
         URI location = uriInfo.getAbsolutePathBuilder().path(account.getId().toString()).build();
         return Response.created(location).entity(AccountResponse.from(account)).build();
@@ -67,13 +68,11 @@ public class AccountResource {
      *
      * @param id the account id
      * @return the account
-     * @throws NotFoundException if no account has that id, which gives {@code 404 Not Found}
+     * @throws AccountNotFoundException if no account has that id, which gives {@code 404 Not Found}
      */
     @GET
     @Path("/{id}")
     public AccountResponse get(@PathParam("id") UUID id) {
-        return service.findAccount(id)
-                .map(AccountResponse::from)
-                .orElseThrow(() -> new NotFoundException("Account " + id + " not found"));
+        return AccountResponse.from(service.getAccount(id));
     }
 }

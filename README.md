@@ -29,11 +29,12 @@ The API then runs on http://localhost:8080 (see [API](#api) below for what to ca
 |---|---|---|
 | `POST` | `/accounts` | Create an account. Returns `201 Created` with the account and a `Location` header. |
 | `GET` | `/accounts` | List all accounts. |
-| `GET` | `/accounts/{id}` | Get one account, or `404 Not Found` if it doesn't exist. |
+| `GET` | `/accounts/{id}` | Get one account. |
+| `POST` | `/transfers` | Move an amount from one account to another. |
 
 Accounts are kept in memory for now, so they are gone when the app restarts.
 
-Create an account (`initialBalance` is optional and defaults to 0):
+Create an account (`owner` and `name` are required; `initialBalance` is optional and defaults to 0):
 
 ```bash
 curl -i -X POST http://localhost:8080/accounts \
@@ -46,6 +47,37 @@ List accounts:
 ```bash
 curl http://localhost:8080/accounts
 ```
+
+Transfer money between two accounts, using ids from the list:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"fromAccountId": "<id>", "toAccountId": "<id>", "amount": 25.00}'
+```
+
+Amounts must be positive with at most two decimals. A transfer either changes both balances or neither.
+
+### Errors
+
+Every error has the same JSON body:
+
+```json
+{
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Request is invalid",
+  "violations": [{"field": "amount", "message": "must be greater than 0"}]
+}
+```
+
+`violations` is only present for invalid input.
+
+| Status | When |
+|---|---|
+| `400 Bad Request` | Invalid input (missing fields, negative or zero amounts, more than two decimals, malformed JSON), or a transfer from an account to itself. |
+| `404 Not Found` | An account in the path or the transfer doesn't exist. |
+| `409 Conflict` | The source account has insufficient funds for the transfer. |
 
 ## Running the tests
 

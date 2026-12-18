@@ -66,4 +66,36 @@ public class Account {
     public BigDecimal getBalance() {
         return balance;
     }
+
+    /**
+     * Takes money out of the account.
+     *
+     * @param amount the amount to take out; must be positive
+     * @throws IllegalArgumentException   if the amount is not positive
+     * @throws InsufficientFundsException if the balance is smaller than the amount
+     */
+    public void withdraw(BigDecimal amount) {
+        requirePositive(amount);
+        if (balance.compareTo(amount) < 0) {
+            throw new InsufficientFundsException(id, amount);
+        }
+        balance = balance.subtract(amount);
+    }
+
+    /**
+     * Puts money into the account.
+     *
+     * @param amount the amount to put in; must be positive
+     * @throws IllegalArgumentException if the amount is not positive
+     */
+    public void deposit(BigDecimal amount) {
+        requirePositive(amount);
+        balance = balance.add(amount);
+    }
+
+    private static void requirePositive(BigDecimal amount) {
+        if (amount.signum() <= 0) {
+            throw new IllegalArgumentException("Amount must be positive, was " + amount.toPlainString());
+        }
+    }
 }

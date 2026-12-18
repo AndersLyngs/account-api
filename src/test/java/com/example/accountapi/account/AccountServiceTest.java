@@ -4,12 +4,10 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 class AccountServiceTest {
 
@@ -25,11 +23,11 @@ class AccountServiceTest {
 
         Account account = service.createAccount("alice", "Savings", initialBalance);
 
-        assertNotNull(account.getId());
-        assertEquals("alice", account.getOwner());
-        assertEquals("Savings", account.getName());
-        assertEquals(initialBalance, account.getBalance());
-        assertEquals(Optional.of(account), repository.findById(account.getId()));
+        assertThat(account.getId()).isNotNull();
+        assertThat(account.getOwner()).isEqualTo("alice");
+        assertThat(account.getName()).isEqualTo("Savings");
+        assertThat(account.getBalance()).isEqualByComparingTo(initialBalance);
+        assertThat(repository.findById(account.getId())).contains(account);
     }
 
     /**
@@ -39,7 +37,7 @@ class AccountServiceTest {
     void createAccountDefaultsBalanceToZeroWhenNoneIsGiven() {
         Account account = service.createAccount("alice", "Budget", null);
 
-        assertEquals(BigDecimal.ZERO, account.getBalance());
+        assertThat(account.getBalance()).isZero();
     }
 
     /**
@@ -52,19 +50,31 @@ class AccountServiceTest {
 
         List<Account> accounts = service.listAccounts();
 
-        assertEquals(2, accounts.size());
-        assertTrue(accounts.containsAll(List.of(savings, checking)));
+        assertThat(accounts).containsExactlyInAnyOrder(savings, checking);
     }
 
     /**
-     * Verifies that looking up an account by an unknown id returns no account.
+     * Verifies that getting an account by its id returns that account.
      */
     @Test
-    void findAccountReturnsEmptyForUnknownId() {
+    void getAccountReturnsAccountById() {
+        Account created = service.createAccount("alice", "Savings", BigDecimal.TEN);
+
+        Account account = service.getAccount(created.getId());
+
+        assertThat(account).isSameAs(created);
+    }
+
+    /**
+     * Verifies that getting an account with an unknown id throws an exception naming that id.
+     */
+    @Test
+    void getAccountThrowsForUnknownId() {
         UUID unknownId = UUID.randomUUID();
 
-        Optional<Account> account = service.findAccount(unknownId);
+        AccountNotFoundException ex = catchThrowableOfType(AccountNotFoundException.class,
+                () -> service.getAccount(unknownId));
 
-        assertTrue(account.isEmpty());
+        assertThat(ex.getAccountId()).isEqualTo(unknownId);
     }
 }
