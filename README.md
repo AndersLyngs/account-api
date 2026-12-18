@@ -21,7 +21,7 @@ Start the app in dev mode, with live reload:
 ./mvnw quarkus:dev
 ```
 
-The API then runs on http://localhost:8080 (see [API](#api) below for what to call). Stop the app with `q` or `Ctrl+C`.
+The API then runs on http://localhost:8080 (see [API](#api) below for what to call). The easiest way to try it is Swagger UI at http://localhost:8080/q/swagger-ui: click **Authorize** and log in as one of the [demo users](#security). Stop the app with `q` or `Ctrl+C`.
 
 ## API
 
@@ -128,23 +128,24 @@ The history is append-only. The code has no way to change or delete a transfer r
 
 Not covered yet: an account's initial balance is set at creation and is not a transfer record, so the balance cannot be fully rebuilt from the history alone. A real bank would record the opening deposit as an entry too, and would also protect the history at the database level (for example by not granting `UPDATE`/`DELETE` on the table to the application's database user).
 
+## Observability
+
+| URL | What it shows |
+|---|---|
+| `/q/health` | Overall health: `UP` or `DOWN`, with each check. |
+| `/q/health/live` | Liveness: the application is running. |
+| `/q/health/ready` | Readiness: the application can serve requests, including a check that the database answers. |
+| `/q/openapi` | The OpenAPI document describing the API. |
+| `/q/swagger-ui` | Swagger UI, to read the docs and try the API in a browser. |
+
+These need no login, so a load balancer or Kubernetes probes can use the health endpoints directly.
+
+Every completed transfer is logged at `INFO` with its id, the user, the amount and both accounts. The log line is written after the transfer's transaction has committed, so the log never reports a transfer that was rolled back. Unexpected errors are logged at `ERROR` with the stack trace, while the client only gets a generic message.
+
+Next steps for production: metrics (for example transfer counts and latencies with Micrometer and Prometheus), structured JSON logs, and request tracing with OpenTelemetry.
+
 ## Running the tests
 
 ```bash
 ./mvnw test
-```
-
-## Building and running the jar
-
-```bash
-./mvnw package
-java -jar target/quarkus-app/quarkus-run.jar
-```
-
-## Troubleshooting
-
-If `./mvnw` says `JAVA_HOME` is not set, point it at your JDK for the current session, for example:
-
-```bash
-export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot"
 ```

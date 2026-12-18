@@ -8,6 +8,8 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.SecurityContext;
+import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
 import java.util.List;
 import java.util.UUID;
@@ -19,6 +21,7 @@ import java.util.UUID;
  * on transfers. Requires a logged-in user who owns the account.
  */
 @Authenticated
+@Tag(name = "Transfers")
 @Path("/accounts/{accountId}/transfers")
 @Produces(MediaType.APPLICATION_JSON)
 public class AccountTransfersResource {
@@ -46,6 +49,8 @@ public class AccountTransfersResource {
      *                                                                 gives {@code 404 Not Found}
      */
     @GET
+    @Operation(summary = "List the transfers into and out of one of your accounts, newest first",
+            description = "404 if the account does not exist or belongs to another user.")
     public List<TransferResponse> list(@PathParam("accountId") UUID accountId, @Context SecurityContext security) {
         return service.listTransfersForAccount(accountId, security.getUserPrincipal().getName()).stream()
                 .map(TransferResponse::from)
