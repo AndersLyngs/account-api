@@ -5,6 +5,7 @@ import com.example.accountapi.account.AccountNotFoundException;
 import com.example.accountapi.account.AccountRepository;
 import com.example.accountapi.account.InsufficientFundsException;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -27,12 +28,14 @@ public class TransferService {
     }
 
     /**
-     * Moves an amount from one account to another. Either both balances change
-     * or neither does.
+     * Moves an amount from one account to another. Runs in one database
+     * transaction, so either both balances change or neither does; the new
+     * balances are stored when the transaction commits.
      * <p>
-     * The method is {@code synchronized} so concurrent transfers cannot interleave
-     * while accounts live in memory. Once accounts are stored in a database, a
-     * transaction with row locks takes over that job.
+     * Both accounts are locked before their balances are read, so concurrent
+     * transfers cannot overdraw an account or lose an update. They are always
+     * locked in the same order (by id), so two opposite transfers between the
+     * same accounts cannot deadlock by each holding one lock and waiting for the other.
      *
      * @param fromAccountId the account to take the money from
      * @param toAccountId   the account to put the money into
@@ -42,23 +45,26 @@ public class TransferService {
      * @throws AccountNotFoundException   if either account does not exist
      * @throws InsufficientFundsException if the source account's balance is smaller than the amount
      */
-    public synchronized Transfer transfer(UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
+    @Transactional
+    public Transfer transfer(UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
         if (fromAccountId.equals(toAccountId)) {
             throw new InvalidTransferException("Cannot transfer from an account to itself");
         }
         if (amount.signum() <= 0) {
             throw new InvalidTransferException("Amount must be positive, was " + amount.toPlainString());
         }
-        Account from = getAccount(fromAccountId);
-        Account to = getAccount(toAccountId);
+        UUID firstId = fromAccountId.compareTo(toAccountId) < 0 ? fromAccountId : toAccountId;
+        UUID secondId = firstId.equals(fromAccountId) ? toAccountId : fromAccountId;
+        Account first = lockAccount(firstId);
+        Account second = lockAccount(secondId);
+        Account from = first.getId().equals(fromAccountId) ? first : second;
+        Account to = from == first ? second : first;
         from.withdraw(amount);
         to.deposit(amount);
-        accounts.save(from);
-        accounts.save(to);
         return new Transfer(fromAccountId, toAccountId, amount);
     }
 
-    private Account getAccount(UUID id) {
-        return accounts.findById(id).orElseThrow(() -> new AccountNotFoundException(id));
+    private Account lockAccount(UUID id) {
+        return accounts.findByIdWithLock(id).orElseThrow(() -> new AccountNotFoundException(id));
     }
 }

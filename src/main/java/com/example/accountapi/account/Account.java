@@ -1,19 +1,37 @@
 package com.example.accountapi.account;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * A bank account. The balance is mutable because transfers change it;
- * everything else is fixed when the account is created.
+ * A bank account, stored as a JPA entity. The balance is mutable because
+ * transfers change it; everything else is fixed when the account is created.
+ * The fields are not {@code final} only because JPA needs to set them when
+ * loading an account; no setters are exposed.
  */
+@Entity
 public class Account {
 
-    private final UUID id;
-    private final String owner;
-    private final String name;
+    @Id
+    private UUID id;
+
+    @Column(nullable = false, length = 100)
+    private String owner;
+
+    @Column(nullable = false, length = 100)
+    private String name;
+
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal balance;
+
+    /** Used by JPA only. */
+    protected Account() {
+    }
 
     /**
      * Creates an account.

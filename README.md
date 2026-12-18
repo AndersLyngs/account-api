@@ -32,7 +32,7 @@ The API then runs on http://localhost:8080 (see [API](#api) below for what to ca
 | `GET` | `/accounts/{id}` | Get one account. |
 | `POST` | `/transfers` | Move an amount from one account to another. |
 
-Accounts are kept in memory for now, so they are gone when the app restarts.
+Accounts are stored in an H2 database (see [Persistence](#persistence)), so they survive a restart.
 
 Create an account (`owner` and `name` are required; `initialBalance` is optional and defaults to 0):
 
@@ -78,6 +78,19 @@ Every error has the same JSON body:
 | `400 Bad Request` | Invalid input (missing fields, negative or zero amounts, more than two decimals, malformed JSON), or a transfer from an account to itself. |
 | `404 Not Found` | An account in the path or the transfer doesn't exist. |
 | `409 Conflict` | The source account has insufficient funds for the transfer. |
+
+## Persistence
+
+Accounts are stored with JPA (Hibernate ORM) in an [H2](https://h2database.com/) database:
+
+- **Running the app:** a file database in `./data/`, created on first start, so accounts survive a restart. Delete the folder to start over. It is ignored by git.
+- **Tests:** a fresh in-memory database for each run.
+
+H2 runs inside the app, so there is nothing to install. Moving to a server database such as PostgreSQL only means changing the driver dependency and the `quarkus.datasource.*` settings in `application.properties`.
+
+### Concurrent transfers
+
+A transfer runs in one database transaction, so either both balances change or neither does. Before changing them, it locks both account rows (`SELECT ... FOR UPDATE`), so two transfers from the same account cannot both read the old balance and overdraw it. The rows are always locked in the same order (by account id), so two opposite transfers between the same accounts cannot deadlock. `TransferConcurrencyTest` runs 20 transfers at once to check both.
 
 ## Running the tests
 

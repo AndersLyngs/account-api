@@ -107,6 +107,6 @@ class TransferServiceTest {
     }
 
     private Account storedAccount(String balance) {
-        return repository.save(new Account(UUID.randomUUID(), "alice", "Savings", new BigDecimal(balance)));
+        return repository.add(new Account(UUID.randomUUID(), "alice", "Savings", new BigDecimal(balance)));
     }
 }

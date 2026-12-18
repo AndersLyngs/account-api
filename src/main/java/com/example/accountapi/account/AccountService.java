@@ -1,6 +1,7 @@
 package com.example.accountapi.account;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -32,10 +33,11 @@ public class AccountService {
      * @return the created account
      * @throws NullPointerException if {@code owner} or {@code name} is null
      */
+    @Transactional
     public Account createAccount(String owner, String name, BigDecimal initialBalance) {
         BigDecimal balance = initialBalance == null ? BigDecimal.ZERO : initialBalance;
         Account account = new Account(UUID.randomUUID(), owner, name, balance);
-        return repository.save(account);
+        return repository.add(account);
     }
 
     /**
