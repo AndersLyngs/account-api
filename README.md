@@ -4,6 +4,14 @@ API for a bank account that allows users to create an account, list their accoun
 
 Built with Java 21, [Quarkus](https://quarkus.io/) and Maven.
 
+## Technology choices
+
+- **Java 21:** the current long-term support release. Records keep the request and response types short.
+- **Quarkus:** gives a standard Jakarta EE stack (JAX-RS for REST, CDI, JPA, Bean Validation), so the code uses well-known APIs rather than framework-specific ones. It has ready-made extensions for what the challenge asks about (authentication, health checks, OpenAPI docs), starts fast, and has a dev mode with live reload. 
+- **H2:** an embedded database, so a reviewer has nothing to install. It is still a real SQL database with transactions and row locks, so the locking that protects concurrent transfers is tested against a real database. Moving to PostgreSQL is a configuration change (see [Persistence](#persistence)).
+- **`BigDecimal` for money:** exact decimal arithmetic. A `double` cannot represent amounts such as 0.10 exactly, so rounding errors would creep into balances.
+- **Maven with the Maven wrapper:** a JDK is the only thing needed to build and run the project.
+
 ## Prerequisites
 
 - JDK 21 or newer, with `JAVA_HOME` set
@@ -101,7 +109,7 @@ The API uses HTTP Basic authentication. Two demo users are defined in `applicati
 
 - **Owner from the login:** an account's owner is the logged-in user. The request body has no owner field, so nobody can create an account for someone else.
 - **Own accounts only:** users can only list, view and see the history of their own accounts, and can only transfer money *out of* their own accounts. They can transfer *into* any account, since paying someone else is the point of a transfer.
-- **404, not 403:** another user's account or transfer gets the same `404 Not Found` as one that doesn't exist, so users can't find out which accounts exist.
+- **404, not 403:** another user's account or transfer gets the same `404 Not Found` as one that doesn't exist, so the endpoints for viewing accounts and transfers don't reveal which accounts exist. A transfer *to* an account does reveal whether it exists: a missing target gives `404`, while an existing one goes on to the balance check. That is unavoidable, since paying someone needs a real account. Account ids are random UUIDs, so they cannot be guessed.
 
 Users are identified by their username; there is no user table. The checks live in the services, which get the current username as a parameter, so they are covered by plain unit tests.
 
@@ -118,7 +126,7 @@ H2 runs inside the app, so there is nothing to install. Moving to a server datab
 
 ### Concurrent transfers
 
-A transfer runs in one database transaction, so either both balances change or neither does. Before changing them, it locks both account rows (`SELECT ... FOR UPDATE`), so two transfers from the same account cannot both read the old balance and overdraw it. The rows are always locked in the same order (by account id), so two opposite transfers between the same accounts cannot deadlock. `TransferConcurrencyTest` runs 20 transfers at once to check both.
+A transfer runs in one database transaction, so either both balances change or neither does. It first checks that the user owns the source account, so a request against someone else's account fails before it locks anything. Before changing the balances, it locks both account rows (`SELECT ... FOR UPDATE`), so two transfers from the same account cannot both read the old balance and overdraw it. The rows are always locked in the same order (by account id), so two opposite transfers between the same accounts cannot deadlock. `TransferConcurrencyTest` runs 20 transfers at once to check both.
 
 ## Auditing
 
@@ -143,6 +151,10 @@ These need no login, so a load balancer or Kubernetes probes can use the health 
 Every completed transfer is logged at `INFO` with its id, the user, the amount and both accounts. The log line is written after the transfer's transaction has committed, so the log never reports a transfer that was rolled back. Unexpected errors are logged at `ERROR` with the stack trace, while the client only gets a generic message.
 
 Next steps for production: metrics (for example transfer counts and latencies with Micrometer and Prometheus), structured JSON logs, and request tracing with OpenTelemetry.
+
+## Not included
+
+The challenge lists a frontend and deployment as optional. I left both out to spend the time on the API itself: correct transfers under concurrency, security and auditing. Swagger UI (see [Observability](#observability)) gives a browser interface for trying the API.
 
 ## Running the tests
 
